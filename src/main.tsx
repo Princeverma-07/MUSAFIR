@@ -10,17 +10,34 @@ import './index.css';
 const origConsoleError = console.error;
 console.error = (...args: unknown[]) => {
   origConsoleError.apply(console, args);
-  const msg = args.map((a) => String(a)).join(' ');
-  if (
-    msg.includes('OverQuotaMapError') ||
-    msg.includes('QuotaExceededError')
-  ) {
-    window.dispatchEvent(new CustomEvent('gmp-quota-exceeded'));
+  try {
+    const msg = args
+      .map((a) => {
+        if (typeof a === 'string') return a;
+        if (a instanceof Error) return a.message || a.name;
+        try {
+          return String(a);
+        } catch {
+          return '';
+        }
+      })
+      .join(' ');
+    if (
+      msg.includes('OverQuotaMapError') ||
+      msg.includes('QuotaExceededError')
+    ) {
+      window.dispatchEvent(new CustomEvent('gmp-quota-exceeded'));
+    }
+  } catch {
+    // Ignore logging inspection errors
   }
 };
 
-createRoot(document.getElementById('root')!).render(
-  <ErrorBoundary>
-    <App />
-  </ErrorBoundary>
-);
+const rootEl = document.getElementById('root');
+if (rootEl) {
+  createRoot(rootEl).render(
+    <ErrorBoundary>
+      <App />
+    </ErrorBoundary>
+  );
+}

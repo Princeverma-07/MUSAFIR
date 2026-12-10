@@ -1,9 +1,10 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
   AlertTriangle,
+  ArrowDown,
   BadgeCheck,
   BedDouble,
-  Bus,
+  Calculator,
   Calendar,
   Camera,
   CheckCircle2,
@@ -28,10 +29,11 @@ import {
   fetchDestinationDetailApi,
   updateDestinationAdminApi,
 } from '../utils/apiClient.ts';
-import { calculateStudentBudgetBreakdown } from '../utils/budgetCalculator.ts';
+import { SmartBudgetCalculator } from './SmartBudgetCalculator.tsx';
 import type {
   CommonsPhoto,
   IndiaDestination,
+  PrimaryTransportMode,
   TravelMode,
   VerificationStatus,
 } from '../types.ts';
@@ -56,10 +58,11 @@ interface IndiaDestinationDetailModalProps {
   initialDays: number;
   initialTravelers: number;
   initialTravelMode: TravelMode;
+  initialTravelDate?: string;
   onClose: () => void;
   onSelectDestination: (id: string) => void;
   onDestinationUpdated: (updated: IndiaDestination) => void;
-  onBookDestination: (dest: IndiaDestination) => void;
+  onBookDestination: (dest: IndiaDestination, customPerPersonInr?: number) => void;
 }
 
 export const IndiaDestinationDetailModal: React.FC<
@@ -73,6 +76,7 @@ export const IndiaDestinationDetailModal: React.FC<
   initialDays,
   initialTravelers,
   initialTravelMode,
+  initialTravelDate,
   onClose,
   onSelectDestination,
   onDestinationUpdated,
@@ -87,10 +91,17 @@ export const IndiaDestinationDetailModal: React.FC<
   const [brokenUrls, setBrokenUrls] = useState<Record<string, boolean>>({});
   const [fullscreenOpen, setFullscreenOpen] = useState(false);
 
-  // Interactive calculator controls inside detail view
-  const [days, setDays] = useState(initialDays);
-  const [travelers, setTravelers] = useState(initialTravelers);
-  const [travelMode, setTravelMode] = useState<TravelMode>(initialTravelMode);
+  // Live budget snapshot synced from SmartBudgetCalculator
+  const [liveSnapshot, setLiveSnapshot] = useState<{
+    perPersonTotalInr: number;
+    groupTotalInr: number;
+    days: number;
+    nights: number;
+    students: number;
+    mode: PrimaryTransportMode;
+    classOrCategory: string;
+    routeDistanceKm: number | null;
+  } | null>(null);
 
   // Admin Edit & Verification state
   const [adminOpen, setAdminOpen] = useState(false);
@@ -133,19 +144,17 @@ export const IndiaDestinationDetailModal: React.FC<
         const d = data.destination;
         setDest(d);
         setNearby(data.nearbyDestinations || []);
-        setDays(initialDays || d.recommendedDays || 2);
-        setTravelers(initialTravelers || 1);
-        setTravelMode(initialTravelMode || 'Train');
+        setLiveSnapshot(null);
 
-        setEditStatus(d.verificationStatus);
-        setEditOfficialUrl(d.officialTourismUrl);
-        setEditDescription(d.description);
-        setEditBestSeason(d.bestSeason);
-        setEditStay(d.budget.stayPerNightInr);
-        setEditFood(d.budget.foodPerDayInr);
-        setEditLocal(d.budget.localTransportPerDayInr);
-        setEditEntry(d.budget.entryFeeInr);
-        setEditSafety(d.safetyInfo);
+        setEditStatus(d.verificationStatus || 'Unverified');
+        setEditOfficialUrl(d.officialTourismUrl || '');
+        setEditDescription(d.description || '');
+        setEditBestSeason(d.bestSeason || '');
+        setEditStay(Number(d.budget?.stayPerNightInr) || 450);
+        setEditFood(Number(d.budget?.foodPerDayInr) || 300);
+        setEditLocal(Number(d.budget?.localTransportPerDayInr) || 150);
+        setEditEntry(Number(d.budget?.entryFeeInr) || 0);
+        setEditSafety(d.safetyInfo || '');
       })
       .catch((err) => {
         if (!cancelled) {
@@ -184,23 +193,34 @@ export const IndiaDestinationDetailModal: React.FC<
     return () => window.removeEventListener('keydown', onKey);
   }, [destinationId, fullscreenOpen, onClose]);
 
+  const handleBudgetSnapshot = useCallback(
+    (snap: {
+      perPersonTotalInr: number;
+      groupTotalInr: number;
+      days: number;
+      nights: number;
+      students: number;
+      mode: PrimaryTransportMode;
+      classOrCategory: string;
+      routeDistanceKm: number | null;
+    }) => {
+      setLiveSnapshot(snap);
+    },
+    []
+  );
+
   if (!destinationId) return null;
 
   const validPhotos = (dest?.gallery || []).filter(
-    (p) => p.imageUrl && !brokenUrls[p.imageUrl]
+    (p) => p && p.imageUrl && !brokenUrls[p.imageUrl]
   );
   const currentPhoto = validPhotos[photoIdx] ?? validPhotos[0] ?? null;
   const startCityObj = STARTING_CITIES.find((c) => c.id === initialStartCity);
-
-  const liveBreakdown = dest
-    ? calculateStudentBudgetBreakdown({
-        budget: dest.budget,
-        days,
-        travelers,
-        distanceKm: dest.distanceKm,
-        travelMode,
-      })
-    : null;
+  const safeLat = Number.isFinite(dest?.lat) ? Number(dest!.lat) : 28.6139;
+  const safeLon = Number.isFinite(dest?.lon) ? Number(dest!.lon) : 77.209;
+  const dailyStudentFallback =
+    (Number(dest?.budget?.estimatedDailyStudentCostInr) || 1000) *
+    (Number(dest?.recommendedDays) || 2);
 
   const handleSaveAdmin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -516,7 +536,7 @@ export const IndiaDestinationDetailModal: React.FC<
                         What Tourists Can Experience
                       </h3>
                       <ul className="space-y-2 text-sm text-[#141714]">
-                        {dest.thingsToDo.map((item) => (
+                        {(dest.thingsToDo || []).map((item) => (
                           <li key={item} className="flex items-start gap-2.5">
                             <CheckCircle2 className="w-4 h-4 text-[#1d4738] shrink-0 mt-0.5" />
                             <span>{item}</span>
@@ -531,7 +551,7 @@ export const IndiaDestinationDetailModal: React.FC<
                         Suggested Student Itinerary ({dest.idealDuration})
                       </h3>
                       <div className="space-y-2">
-                        {dest.suggestedItinerary.map((step, i) => (
+                        {(dest.suggestedItinerary || []).map((step, i) => (
                           <div
                             key={i}
                             className="bg-[#ebe5da]/50 rounded-xl p-3.5 text-xs sm:text-sm text-[#141714]"
@@ -543,146 +563,82 @@ export const IndiaDestinationDetailModal: React.FC<
                     </div>
                   </div>
 
-                  {/* Right Column: Interactive Student Budget Breakdown Calculator */}
+                  {/* Right Column: Live Smart Budget Snapshot + Google Map */}
                   <div className="lg:col-span-5 space-y-5">
-                    <div className="bg-[#ebe5da]/75 rounded-3xl p-5 sm:p-6 border border-black/8">
-                      <div className="flex items-center justify-between gap-2 mb-4">
-                        <h3 className="font-editorial text-xl font-semibold text-[#141714]">
-                          Student Budget Breakdown
-                        </h3>
+                    <div className="bg-[#ebe5da]/75 rounded-3xl p-5 sm:p-6 border border-black/8 space-y-4">
+                      <div className="flex items-center justify-between gap-2">
+                        <div>
+                          <span className="text-[10px] font-semibold uppercase tracking-wider text-[#1d4738] inline-flex items-center gap-1">
+                            <Calculator className="w-3 h-3" />
+                            Smart Trip Snapshot
+                          </span>
+                          <h3 className="font-editorial text-xl font-semibold text-[#141714]">
+                            Student Budget Breakdown
+                          </h3>
+                        </div>
                         <span className="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-white text-[#1d4738]">
-                          Est. INR
+                          Live Est.
                         </span>
                       </div>
 
-                      <div className="grid grid-cols-3 gap-2 mb-4">
-                        <div>
-                          <label className="text-[10px] font-semibold uppercase text-[#5a6159] block mb-1">
-                            Days
-                          </label>
-                          <select
-                            value={days}
-                            onChange={(e) => setDays(Number(e.target.value))}
-                            className="w-full bg-white rounded-xl px-2.5 py-2 text-xs font-mono font-semibold"
-                          >
-                            {[1, 2, 3, 4, 5, 6, 7].map((d) => (
-                              <option key={d} value={d}>
-                                {d}D / {Math.max(0, d - 1)}N
-                              </option>
-                            ))}
-                          </select>
+                      <div className="bg-white rounded-2xl p-4 space-y-2.5 border border-black/6">
+                        <div className="flex items-baseline justify-between gap-2">
+                          <span className="text-xs font-semibold text-[#5a6159]">
+                            Per-Person Total
+                          </span>
+                          <span className="font-mono text-2xl font-bold text-[#1d4738]">
+                            {formatINR(
+                              liveSnapshot?.perPersonTotalInr ??
+                                dest.estimatedBreakdown?.perPersonTotalInr ??
+                                dailyStudentFallback
+                            )}
+                          </span>
                         </div>
-                        <div>
-                          <label className="text-[10px] font-semibold uppercase text-[#5a6159] block mb-1">
-                            Students
-                          </label>
-                          <select
-                            value={travelers}
-                            onChange={(e) => setTravelers(Number(e.target.value))}
-                            className="w-full bg-white rounded-xl px-2.5 py-2 text-xs font-mono font-semibold"
-                          >
-                            {[1, 2, 3, 4, 5, 6, 8, 10].map((t) => (
-                              <option key={t} value={t}>
-                                {t}
-                              </option>
-                            ))}
-                          </select>
+                        <div className="flex items-baseline justify-between gap-2 text-xs">
+                          <span className="text-[#5a6159]">
+                            Group Total ({liveSnapshot?.students ?? initialTravelers}{' '}
+                            {(liveSnapshot?.students ?? initialTravelers) === 1
+                              ? 'student'
+                              : 'students'}
+                            )
+                          </span>
+                          <span className="font-mono font-semibold text-[#141714]">
+                            {formatINR(
+                              liveSnapshot?.groupTotalInr ??
+                                (dest.estimatedBreakdown?.perPersonTotalInr ??
+                                  dailyStudentFallback) * initialTravelers
+                            )}
+                          </span>
                         </div>
-                        <div>
-                          <label className="text-[10px] font-semibold uppercase text-[#5a6159] block mb-1">
-                            Mode
-                          </label>
-                          <select
-                            value={travelMode}
-                            onChange={(e) =>
-                              setTravelMode(e.target.value as TravelMode)
-                            }
-                            className="w-full bg-white rounded-xl px-2 py-2 text-xs font-semibold"
-                          >
-                            <option value="Train">Train</option>
-                            <option value="Bus">Bus</option>
-                            <option value="Shared transport">Shared</option>
-                            <option value="Local public transport">Local</option>
-                            <option value="Walking">Walking</option>
-                          </select>
+                        <div className="pt-2 border-t border-black/8 flex flex-wrap items-center justify-between gap-1 text-[11px] text-[#5a6159]">
+                          <span>
+                            {liveSnapshot
+                              ? `${liveSnapshot.mode} (${liveSnapshot.classOrCategory})`
+                              : `${initialTravelMode} Estimate`}
+                          </span>
+                          <span className="font-mono font-semibold text-[#141714]">
+                            {liveSnapshot?.days ?? initialDays}D /{' '}
+                            {liveSnapshot?.nights ?? Math.max(0, initialDays - 1)}N
+                          </span>
                         </div>
                       </div>
 
-                      {liveBreakdown && (
-                        <div className="bg-white rounded-2xl p-4 space-y-2 text-xs">
-                          <div className="flex justify-between">
-                            <span className="text-[#5a6159]">
-                              Round-trip transport ({travelMode})
-                            </span>
-                            <span className="font-mono font-semibold">
-                              {formatINR(liveBreakdown.roundTripTransportInr)}
-                            </span>
-                          </div>
-                          <div className="flex justify-between">
-                            <span className="text-[#5a6159]">
-                              Stay ({formatINR(dest.budget.stayPerNightInr)} ×{' '}
-                              {liveBreakdown.nights} nights)
-                            </span>
-                            <span className="font-mono font-semibold">
-                              {formatINR(liveBreakdown.stayTotalInr)}
-                            </span>
-                          </div>
-                          <div className="flex justify-between">
-                            <span className="text-[#5a6159]">
-                              Food ({formatINR(dest.budget.foodPerDayInr)} ×{' '}
-                              {liveBreakdown.days} days)
-                            </span>
-                            <span className="font-mono font-semibold">
-                              {formatINR(liveBreakdown.foodTotalInr)}
-                            </span>
-                          </div>
-                          <div className="flex justify-between">
-                            <span className="text-[#5a6159]">
-                              Local transport ({liveBreakdown.days} days)
-                            </span>
-                            <span className="font-mono font-semibold">
-                              {formatINR(liveBreakdown.localTransportTotalInr)}
-                            </span>
-                          </div>
-                          <div className="flex justify-between">
-                            <span className="text-[#5a6159]">
-                              Sightseeing &amp; entry fees
-                            </span>
-                            <span className="font-mono font-semibold">
-                              {formatINR(liveBreakdown.sightseeingEntryInr)}
-                            </span>
-                          </div>
-                          <div className="flex justify-between">
-                            <span className="text-[#5a6159]">
-                              Emergency reserve (10%)
-                            </span>
-                            <span className="font-mono font-semibold">
-                              {formatINR(liveBreakdown.emergencyReserveInr)}
-                            </span>
-                          </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          document
+                            .getElementById('smart-budget-calculator')
+                            ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                        }}
+                        className="w-full inline-flex items-center justify-center gap-2 bg-[#1d4738] hover:bg-[#15362a] text-white text-xs sm:text-sm font-semibold px-4 py-2.5 rounded-full cursor-pointer transition-colors"
+                      >
+                        <span>Customize Transport, Food &amp; Stay Below</span>
+                        <ArrowDown className="w-4 h-4" />
+                      </button>
 
-                          <div className="pt-2.5 border-t border-black/10 flex justify-between items-baseline">
-                            <span className="font-semibold text-[#141714]">
-                              Per-Person Total
-                            </span>
-                            <span className="font-mono text-lg font-bold text-[#1d4738]">
-                              {formatINR(liveBreakdown.perPersonTotalInr)}
-                            </span>
-                          </div>
-                          {travelers > 1 && (
-                            <div className="flex justify-between text-[11px] text-[#5a6159]">
-                              <span>Group Total ({travelers} students)</span>
-                              <span className="font-mono font-semibold text-[#141714]">
-                                {formatINR(liveBreakdown.groupTotalInr)}
-                              </span>
-                            </div>
-                          )}
-                        </div>
-                      )}
-
-                      <p className="text-[11px] text-[#5a6159] mt-3 leading-relaxed">
-                        {dest.budget.entryFeeNote}. Estimates only—verify live
-                        IRCTC/SRTC fares before booking.
+                      <p className="text-[11px] text-[#5a6159] leading-relaxed">
+                        {dest.budget?.entryFeeNote || 'Verify entry fees before travel'}.
+                        Estimates only—verify live IRCTC/SRTC fares before booking.
                       </p>
                     </div>
 
@@ -693,8 +649,8 @@ export const IndiaDestinationDetailModal: React.FC<
                           <span className="text-xs font-semibold text-[#141714] inline-flex items-center gap-1.5">
                             <MapPin className="w-3.5 h-3.5 text-[#1d4738] shrink-0" />
                             <span>
-                              {dest.district}, {dest.state} ({dest.lat.toFixed(4)}° N,{' '}
-                              {dest.lon.toFixed(4)}° E)
+                              {dest.district}, {dest.state} ({safeLat.toFixed(4)}° N,{' '}
+                              {safeLon.toFixed(4)}° E)
                             </span>
                           </span>
                           {dest.distanceKm !== null &&
@@ -708,7 +664,7 @@ export const IndiaDestinationDetailModal: React.FC<
                             )}
                         </div>
                         <a
-                          href={`https://www.google.com/maps/search/?api=1&query=${dest.lat},${dest.lon}`}
+                          href={`https://www.google.com/maps/search/?api=1&query=${safeLat},${safeLon}`}
                           target="_blank"
                           rel="noopener noreferrer"
                           className="text-xs font-semibold text-[#1d4738] hover:underline inline-flex items-center gap-1 shrink-0"
@@ -719,7 +675,7 @@ export const IndiaDestinationDetailModal: React.FC<
                       </div>
                       <iframe
                         title={`Map of ${dest.name}`}
-                        src={`https://maps.google.com/maps?q=${dest.lat},${dest.lon}&z=11&output=embed`}
+                        src={`https://maps.google.com/maps?q=${safeLat},${safeLon}&z=11&output=embed`}
                         className="w-full h-48 border-0"
                         loading="lazy"
                         referrerPolicy="no-referrer-when-downgrade"
@@ -727,6 +683,23 @@ export const IndiaDestinationDetailModal: React.FC<
                     </div>
                   </div>
                 </div>
+
+                {/* Full Interactive Smart Travel Budget Calculator */}
+                <SmartBudgetCalculator
+                  destination={dest}
+                  initialOriginCityId={initialStartCity}
+                  userLat={userLat}
+                  userLon={userLon}
+                  originLabel={startLocationLabel}
+                  initialDays={initialDays}
+                  initialStudents={initialTravelers}
+                  initialTravelMode={initialTravelMode}
+                  initialTravelDate={initialTravelDate}
+                  onBudgetChange={handleBudgetSnapshot}
+                  onReserveWithBudget={(perPersonInr) =>
+                    onBookDestination(dest, perPersonInr)
+                  }
+                />
 
                 {/* Transport, Hostels, Food, Season, Safety & Accessibility */}
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
@@ -739,7 +712,7 @@ export const IndiaDestinationDetailModal: React.FC<
                       {dest.howToReach}
                     </p>
                     <ul className="space-y-1.5 text-xs text-[#141714] pt-1">
-                      {dest.transportOptions.slice(0, 4).map((t) => (
+                      {(dest.transportOptions || []).slice(0, 4).map((t) => (
                         <li key={t.mode}>
                           <strong>{t.mode}:</strong>{' '}
                           <span className="text-[#5a6159]">{t.note}</span>
@@ -755,7 +728,7 @@ export const IndiaDestinationDetailModal: React.FC<
                         Hostel &amp; Stay Options
                       </h4>
                       <ul className="space-y-1 text-xs text-[#5a6159] list-disc pl-4">
-                        {dest.hostelSuggestions.map((h) => (
+                        {(dest.hostelSuggestions || []).map((h) => (
                           <li key={h}>{h}</li>
                         ))}
                       </ul>
@@ -767,7 +740,7 @@ export const IndiaDestinationDetailModal: React.FC<
                         Local Student Food
                       </h4>
                       <div className="flex flex-wrap gap-1.5">
-                        {dest.localFood.map((food) => (
+                        {(dest.localFood || []).map((food) => (
                           <span
                             key={food}
                             className="bg-white px-2.5 py-1 rounded-full text-[11px] font-medium text-[#141714] border border-black/6"
@@ -896,7 +869,9 @@ export const IndiaDestinationDetailModal: React.FC<
 
                       <button
                         type="button"
-                        onClick={() => onBookDestination(dest)}
+                        onClick={() =>
+                          onBookDestination(dest, liveSnapshot?.perPersonTotalInr)
+                        }
                         className="bg-[#1d4738] hover:bg-[#15362a] text-white text-xs sm:text-sm font-semibold px-6 py-2.5 rounded-full cursor-pointer"
                       >
                         Plan / Reserve Trip

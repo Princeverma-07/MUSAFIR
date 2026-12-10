@@ -234,6 +234,53 @@ export default async (req: Request): Promise<Response> => {
     );
   }
 
+  if (method === 'GET' && cleanPath === '/route-distance') {
+    const sp = url.searchParams;
+    const oLat = Number(sp.get('originLat'));
+    const oLon = Number(sp.get('originLon'));
+    const dLat = Number(sp.get('destLat'));
+    const dLon = Number(sp.get('destLon'));
+    const isHill = sp.get('hill') === 'true';
+    const isIsland = sp.get('island') === 'true';
+    if (
+      !Number.isFinite(oLat) ||
+      !Number.isFinite(oLon) ||
+      !Number.isFinite(dLat) ||
+      !Number.isFinite(dLon)
+    ) {
+      return jsonResponse(
+        { error: 'Valid origin and destination coordinates required.' },
+        400
+      );
+    }
+    const toRad = (deg: number) => (deg * Math.PI) / 180;
+    const dLatR = toRad(dLat - oLat);
+    const dLonR = toRad(dLon - oLon);
+    const a =
+      Math.sin(dLatR / 2) * Math.sin(dLatR / 2) +
+      Math.cos(toRad(oLat)) *
+        Math.cos(toRad(dLat)) *
+        Math.sin(dLonR / 2) *
+        Math.sin(dLonR / 2);
+    const straightLineKm = Math.round(
+      6371 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a))
+    );
+    const roadMult = isIsland ? 1.0 : isHill ? 1.42 : 1.24;
+    const distanceKm = straightLineKm <= 5 ? 10 : Math.round(straightLineKm * roadMult);
+    const fallbackHours = Math.max(
+      0.5,
+      Number((distanceKm / (isHill ? 38 : 54)).toFixed(1))
+    );
+    const durationText = `${Math.floor(fallbackHours)}h ${Math.round((fallbackHours % 1) * 60)}m (est.)`;
+    return jsonResponse({
+      distanceKm,
+      straightLineKm,
+      durationText,
+      source: 'haversine-corridor',
+      updatedAt: new Date().toISOString().slice(0, 10),
+    });
+  }
+
   if (method === 'GET' && cleanPath === '/destinations/stats') {
     return jsonResponse(buildFullStatsPayload(db.destinations, db.generatedAt));
   }

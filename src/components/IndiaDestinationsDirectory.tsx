@@ -3,6 +3,7 @@ import {
   AlertCircle,
   ArrowUpRight,
   BadgeCheck,
+  Calculator,
   Check,
   ChevronDown,
   ChevronLeft,
@@ -24,6 +25,10 @@ import {
 } from 'lucide-react';
 import { formatINR } from '../data/travelData.ts';
 import { INDIA_STATES_AND_UTS, STARTING_CITIES } from '../data/indianCities.ts';
+import {
+  fetchDestinationDetailApi,
+  fetchDestinationSuggestionsApi,
+} from '../utils/apiClient.ts';
 import type {
   DestinationMapPoint,
   IndiaCategory,
@@ -33,6 +38,7 @@ import type {
   VerificationStatus,
 } from '../types.ts';
 import { IndiaDestinationsMap } from './IndiaDestinationsMap.tsx';
+import { SmartBudgetCalculator } from './SmartBudgetCalculator.tsx';
 
 interface SuggestItem {
   id: string;
@@ -63,6 +69,7 @@ interface IndiaDestinationsDirectoryProps {
   pickingStartOnMap: boolean;
   mapPoints: DestinationMapPoint[];
   loadingMap: boolean;
+  initialTravelDate?: string;
   onStartCityChange: (cityId: string) => void;
   onDetectLocation: () => void;
   onClearGps: () => void;
@@ -77,6 +84,7 @@ interface IndiaDestinationsDirectoryProps {
   onPageChange: (nextPage: number) => void;
   onResetAll: () => void;
   onExploreDestination: (id: string) => void;
+  onBookWithBudget?: (dest: IndiaDestination, customPerPersonInr?: number) => void;
 }
 
 const REGIONS: IndiaRegion[] = [
@@ -146,7 +154,7 @@ const DestinationCard: React.FC<{
 
   const perPersonCost =
     dest.estimatedBreakdown?.perPersonTotalInr ??
-    dest.budget.estimatedDailyStudentCostInr;
+    (Number(dest.budget?.estimatedDailyStudentCostInr) || 1000);
 
   const handleImgError = (url: string) => {
     setBrokenUrls((prev) => ({ ...prev, [url]: true }));
@@ -502,6 +510,7 @@ export const IndiaDestinationsDirectory: React.FC<IndiaDestinationsDirectoryProp
   pickingStartOnMap,
   mapPoints,
   loadingMap,
+  initialTravelDate,
   onStartCityChange,
   onDetectLocation,
   onClearGps,
@@ -516,14 +525,64 @@ export const IndiaDestinationsDirectory: React.FC<IndiaDestinationsDirectoryProp
   onPageChange,
   onResetAll,
   onExploreDestination,
+  onBookWithBudget,
 }) => {
   const [suggestions, setSuggestions] = useState<SuggestItem[]>([]);
   const [showSuggest, setShowSuggest] = useState(false);
   const [showMap, setShowMap] = useState(true);
-  const knownOriginCatalogRef = useRef<Record<string, OriginOption>>({});
+  const [calcOpen, setCalcOpen] = useState(false);
+  const [calcDest, setCalcDest] = useState<IndiaDestination | null>(null);
+  const [calcSearch, setCalcSearch] = useState('');
+  const [calcSuggest, setCalcSuggest] = useState<SuggestItem[]>([]);
+  const [loadingCalcDest, setLoadingCalcDest] = useState(false);
+  const [calcError, setCalcError] = useState<string | null>(null);
+  const [discoveredOrigins, setDiscoveredOrigins] = useState<
+    Record<string, OriginOption>
+  >({});
+
+  useEffect(() => {
+    if (!mapPoints || mapPoints.length === 0) return;
+    setDiscoveredOrigins((prev) => {
+      let changed = false;
+      const next = { ...prev };
+      for (const pt of mapPoints) {
+        const key = `${pt.name.toLowerCase()}|${pt.state.toLowerCase()}`;
+        if (!next[key]) {
+          const sub =
+            pt.district && pt.district.toLowerCase() !== pt.name.toLowerCase()
+              ? `${pt.district}, ${pt.state}`
+              : pt.state;
+          next[key] = {
+            key,
+            name: pt.name,
+            subtitle: sub,
+            searchText: `${pt.name} ${pt.district} ${pt.state} ${pt.region}`.toLowerCase(),
+            lat: pt.lat,
+            lon: pt.lon,
+          };
+          changed = true;
+        }
+        if (pt.district) {
+          const distKey = `${pt.district.toLowerCase()}|${pt.state.toLowerCase()}`;
+          if (!next[distKey]) {
+            next[distKey] = {
+              key: distKey,
+              name: pt.district,
+              subtitle: `${pt.district} District, ${pt.state}`,
+              searchText: `${pt.district} ${pt.state} ${pt.region}`.toLowerCase(),
+              lat: pt.lat,
+              lon: pt.lon,
+            };
+            changed = true;
+          }
+        }
+      }
+      return changed ? next : prev;
+    });
+  }, [mapPoints]);
 
   const allOriginOptions = useMemo(() => {
-    const dict = knownOriginCatalogRef.current;
+    const dict: Record<string, OriginOption> = { ...discoveredOrigins };
     for (const city of STARTING_CITIES) {
       const key = `${city.name.toLowerCase()}|${city.state.toLowerCase()}`;
       dict[key] = {
@@ -536,38 +595,8 @@ export const IndiaDestinationsDirectory: React.FC<IndiaDestinationsDirectoryProp
         lon: city.lon,
       };
     }
-    for (const pt of mapPoints) {
-      const key = `${pt.name.toLowerCase()}|${pt.state.toLowerCase()}`;
-      if (!dict[key]) {
-        const sub =
-          pt.district && pt.district.toLowerCase() !== pt.name.toLowerCase()
-            ? `${pt.district}, ${pt.state}`
-            : pt.state;
-        dict[key] = {
-          key,
-          name: pt.name,
-          subtitle: sub,
-          searchText: `${pt.name} ${pt.district} ${pt.state} ${pt.region}`.toLowerCase(),
-          lat: pt.lat,
-          lon: pt.lon,
-        };
-      }
-      if (pt.district) {
-        const distKey = `${pt.district.toLowerCase()}|${pt.state.toLowerCase()}`;
-        if (!dict[distKey]) {
-          dict[distKey] = {
-            key: distKey,
-            name: pt.district,
-            subtitle: `${pt.district} District, ${pt.state}`,
-            searchText: `${pt.district} ${pt.state} ${pt.region}`.toLowerCase(),
-            lat: pt.lat,
-            lon: pt.lon,
-          };
-        }
-      }
-    }
     return Object.values(dict);
-  }, [mapPoints]);
+  }, [discoveredOrigins]);
 
   const startCityObj =
     STARTING_CITIES.find((c) => c.id === finder.startCity) || STARTING_CITIES[0];
@@ -588,9 +617,6 @@ export const IndiaDestinationsDirectory: React.FC<IndiaDestinationsDirectoryProp
     let cancelled = false;
     const timer = window.setTimeout(async () => {
       try {
-        const { fetchDestinationSuggestionsApi } = await import(
-          '../utils/apiClient.ts'
-        );
         const list = await fetchDestinationSuggestionsApi(trimmed);
         if (!cancelled) setSuggestions(list);
       } catch {
@@ -602,6 +628,73 @@ export const IndiaDestinationsDirectory: React.FC<IndiaDestinationsDirectoryProp
       window.clearTimeout(timer);
     };
   }, [searchQuery]);
+
+  // Keep default calculator destination populated cleanly when opened
+  useEffect(() => {
+    if (calcOpen && !calcDest && destinations.length > 0) {
+      setCalcDest(destinations[0]);
+    }
+  }, [calcOpen, calcDest, destinations]);
+
+  // Quick search suggestions inside the Smart Budget Calculator picker
+  useEffect(() => {
+    const trimmed = calcSearch.trim();
+    if (!calcOpen || !trimmed) {
+      setCalcSuggest([]);
+      return;
+    }
+    let cancelled = false;
+    const timer = window.setTimeout(async () => {
+      try {
+        const list = await fetchDestinationSuggestionsApi(trimmed);
+        if (!cancelled) setCalcSuggest(list);
+      } catch {
+        // ignore
+      }
+    }, 160);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [calcOpen, calcSearch]);
+
+  const loadCalculatorDestination = async (idOrQuery: string) => {
+    setCalcError(null);
+    const existing = destinations.find(
+      (d) =>
+        d.id === idOrQuery ||
+        d.name.toLowerCase() === idOrQuery.toLowerCase()
+    );
+    if (existing) {
+      setCalcDest(existing);
+      setCalcSearch('');
+      setCalcSuggest([]);
+      return;
+    }
+    setLoadingCalcDest(true);
+    try {
+      let targetId = idOrQuery;
+      if (!targetId.includes('-')) {
+        const hits = await fetchDestinationSuggestionsApi(idOrQuery);
+        if (hits.length > 0) targetId = hits[0].id;
+      }
+      const res = await fetchDestinationDetailApi(targetId, {
+        startCity: finder.startCity,
+        userLat: userCoords?.lat ?? null,
+        userLon: userCoords?.lon ?? null,
+        days: finder.days,
+        travelers: finder.travelers,
+        travelMode: finder.travelMode,
+      });
+      setCalcDest(res.destination);
+      setCalcSearch('');
+      setCalcSuggest([]);
+    } catch {
+      setCalcError(`Could not load "${idOrQuery}" right now. Try selecting from the list.`);
+    } finally {
+      setLoadingCalcDest(false);
+    }
+  };
 
   return (
     <section
@@ -727,6 +820,21 @@ export const IndiaDestinationsDirectory: React.FC<IndiaDestinationsDirectoryProp
               <MousePointerClick className="w-3.5 h-3.5" />
               <span>
                 {pickingStartOnMap ? 'Cancel Map Pick' : 'Pick Start on Map'}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setCalcOpen((prev) => !prev)}
+              className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full border text-xs sm:text-sm font-semibold cursor-pointer transition-colors ${
+                calcOpen
+                  ? 'bg-[#141714] border-[#141714] text-white'
+                  : 'bg-[#e7ede9] border-[#1d4738]/25 text-[#1d4738] hover:bg-[#dce6df]'
+              }`}
+            >
+              <Calculator className="w-3.5 h-3.5" />
+              <span>
+                {calcOpen ? 'Hide Budget Calculator' : 'Smart Budget Calculator'}
               </span>
             </button>
 
@@ -883,6 +991,110 @@ export const IndiaDestinationsDirectory: React.FC<IndiaDestinationsDirectoryProp
           </button>
         </div>
       </div>
+
+      {/* Expandable Inline Smart Budget Calculator Workspace */}
+      {calcOpen && (
+        <div className="mb-8 space-y-4 animate-fade-up">
+          <div className="bg-white rounded-3xl border border-black/8 p-4 sm:p-5 shadow-xs space-y-3">
+            <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+              <div>
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-[#1d4738]">
+                  Choose Any of 560+ Destinations to Estimate
+                </p>
+                <h3 className="font-editorial text-xl font-semibold text-[#141714]">
+                  Quick Destination Selector
+                </h3>
+              </div>
+
+              <div className="relative w-full md:w-80">
+                <div className="flex items-center gap-2 bg-[#f7f5f0] border border-black/10 rounded-full px-3.5 py-2">
+                  <Search className="w-4 h-4 text-[#1d4738] shrink-0" />
+                  <input
+                    type="text"
+                    value={calcSearch}
+                    onChange={(e) => setCalcSearch(e.target.value)}
+                    placeholder="Switch destination (e.g. Mokokchung, Varanasi)..."
+                    aria-label="Search destination for budget calculator"
+                    className="w-full bg-transparent text-xs sm:text-sm text-[#141714] placeholder:text-[#7c837a] focus:outline-none"
+                  />
+                  {loadingCalcDest && (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin text-[#1d4738]" />
+                  )}
+                </div>
+
+                {calcSuggest.length > 0 && (
+                  <div className="absolute left-0 right-0 top-full mt-1.5 z-30 bg-white rounded-2xl border border-black/10 shadow-xl overflow-hidden">
+                    {calcSuggest.map((s) => (
+                      <button
+                        key={s.id}
+                        type="button"
+                        onClick={() => void loadCalculatorDestination(s.id)}
+                        className="w-full px-4 py-2 text-left hover:bg-[#f7f5f0] flex items-center justify-between gap-2 text-xs cursor-pointer border-b border-black/5 last:border-b-0"
+                      >
+                        <span className="font-semibold text-[#141714] truncate">
+                          {s.name}
+                        </span>
+                        <span className="text-[#5a6159] shrink-0">{s.state}</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-[11px] text-[#5a6159] mr-1">Popular hubs:</span>
+              {[
+                'Varanasi',
+                'Jaipur',
+                'Mokokchung',
+                'Rishikesh',
+                'Lucknow',
+                'Mumbai',
+                'Delhi',
+                'Leh',
+              ].map((hub) => (
+                <button
+                  key={hub}
+                  type="button"
+                  onClick={() => void loadCalculatorDestination(hub)}
+                  className={`px-3 py-1 rounded-full text-xs font-semibold border cursor-pointer transition-colors ${
+                    calcDest?.name.toLowerCase().includes(hub.toLowerCase())
+                      ? 'bg-[#1d4738] text-white border-[#1d4738]'
+                      : 'bg-[#f7f5f0] text-[#141714] border-black/8 hover:bg-[#ebe5da]'
+                  }`}
+                >
+                  {hub}
+                </button>
+              ))}
+            </div>
+            {calcError && (
+              <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2">
+                {calcError}
+              </p>
+            )}
+          </div>
+
+          {calcDest && (
+            <SmartBudgetCalculator
+              destination={calcDest}
+              initialOriginCityId={finder.startCity}
+              userLat={userCoords?.lat ?? null}
+              userLon={userCoords?.lon ?? null}
+              originLabel={originCoords.label}
+              initialDays={finder.days}
+              initialStudents={finder.travelers}
+              initialTravelMode={finder.travelMode}
+              initialTravelDate={initialTravelDate}
+              onReserveWithBudget={
+                onBookWithBudget
+                  ? (perPersonInr) => onBookWithBudget(calcDest, perPersonInr)
+                  : undefined
+              }
+            />
+          )}
+        </div>
+      )}
 
       {/* Interactive All-India Map Plotting Every Matching Destination as Dots */}
       <div className="bg-white rounded-3xl border border-black/8 overflow-hidden mb-8 shadow-[0_8px_28px_rgba(20,23,20,0.04)]">

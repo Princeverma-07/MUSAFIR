@@ -155,7 +155,7 @@ export function matchesSeasonMonth(
   const query = monthOrSeason.trim().toLowerCase();
   if (!query || query === 'all') return true;
 
-  const seasonLower = bestSeason.toLowerCase();
+  const seasonLower = (bestSeason || '').toLowerCase();
   if (
     seasonLower.includes('year-round') ||
     seasonLower.includes('year round') ||
@@ -334,9 +334,9 @@ export function queryDestinationsList(
         dest.district,
         dest.region,
         dest.category,
-        dest.description,
-        ...dest.tags,
-        ...dest.nearbyAttractions,
+        dest.description || '',
+        ...(dest.tags || []),
+        ...(dest.nearbyAttractions || []),
       ]
         .join(' ')
         .toLowerCase();
@@ -482,9 +482,9 @@ export function queryDestinationMapPoints(
         dest.district,
         dest.region,
         dest.category,
-        dest.description,
-        ...dest.tags,
-        ...dest.nearbyAttractions,
+        dest.description || '',
+        ...(dest.tags || []),
+        ...(dest.nearbyAttractions || []),
       ]
         .join(' ')
         .toLowerCase();

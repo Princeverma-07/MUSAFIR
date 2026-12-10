@@ -115,6 +115,220 @@ export interface StudentBudgetBreakdown {
   isEstimate: boolean;
 }
 
+export type PrimaryTransportMode = 'Train' | 'Bus' | 'Flight' | 'Car / Taxi';
+
+export type TrainClass =
+  | 'General / Unreserved'
+  | 'Sleeper (SL)'
+  | 'AC 3 Tier (3A)'
+  | 'AC 2 Tier (2A)'
+  | 'AC First Class (1A)'
+  | 'AC Chair Car (CC)'
+  | 'Second Sitting (2S)';
+
+export type TrainType =
+  | 'Mail / Express'
+  | 'Superfast Express'
+  | 'Rajdhani / Shatabdi / Vande Bharat';
+
+export type BusCategory =
+  | 'Ordinary'
+  | 'Express'
+  | 'AC Seater'
+  | 'AC Sleeper'
+  | 'Volvo'
+  | 'Deluxe';
+
+export type FlightClass = 'Economy' | 'Premium Economy' | 'Business Class';
+
+export type CarType = 'Hatchback' | 'Sedan' | 'SUV' | 'Shared Taxi';
+
+export type LocalTransportCategory =
+  | 'Auto Rickshaw'
+  | 'E-Rickshaw'
+  | 'Local Bus'
+  | 'Metro'
+  | 'Bike Rental'
+  | 'Scooty Rental'
+  | 'Taxi / Cab'
+  | 'Shared Jeep';
+
+export type FoodBudgetTier = 'Budget Food' | 'Standard Food' | 'Premium Food';
+
+export type AccommodationCategory =
+  | 'Hostel'
+  | 'Budget Hotel'
+  | 'Standard Hotel'
+  | 'Premium Hotel'
+  | 'Homestay'
+  | 'Guesthouse';
+
+export type RoomSharingMode = 'dorm' | 'single' | 'twin' | 'triple' | 'quad';
+
+export interface TransitHubInfo {
+  stationName: string;
+  stationCode: string;
+  airportName: string;
+  airportCode: string;
+  railAccessible: boolean;
+  busAccessible: boolean;
+  note: string;
+}
+
+export interface LocalTransportOptionMeta {
+  category: LocalTransportCategory;
+  note: string;
+  pricingUnit: 'per-seat' | 'per-vehicle';
+  maxPassengersPerUnit: number;
+  minDailyPerPersonInr: number;
+  maxDailyPerPersonInr: number;
+  dailyEstimateForGroupInr: number;
+  totalEstimateForGroupInr: number;
+}
+
+export interface FoodMealItemEstimate {
+  slot:
+    | 'Breakfast'
+    | 'Lunch'
+    | 'Dinner'
+    | 'Street Food'
+    | 'Local Special Cuisine'
+    | 'Tea / Snacks';
+  dishHighlight: string;
+  perServingInr: number;
+  minInr: number;
+  maxInr: number;
+}
+
+export interface AccommodationOptionEstimate {
+  category: AccommodationCategory;
+  unitLabel: 'bed' | 'room';
+  baseRatePerNightInr: number;
+  minRateInr: number;
+  maxRateInr: number;
+  note: string;
+}
+
+export interface ManualPriceOverrides {
+  roundTripPerPersonInr?: number | null;
+  localTransportPerDayGroupInr?: number | null;
+  averageMealCostInr?: number | null;
+  stayRatePerNightInr?: number | null;
+  sightseeingEntryPerPersonInr?: number | null;
+}
+
+export interface SmartBudgetInputs {
+  originCityId: string;
+  originLat?: number | null;
+  originLon?: number | null;
+  originLabel?: string;
+  originStationOverride?: string;
+  destStationOverride?: string;
+  travelDate: string;
+  days: number;
+  students: number;
+  transportMode: PrimaryTransportMode;
+  trainClass: TrainClass;
+  trainType: TrainType;
+  busCategory: BusCategory;
+  flightClass: FlightClass;
+  carType: CarType;
+  localTransportCategory: LocalTransportCategory;
+  localDailyKm: number;
+  foodTier: FoodBudgetTier;
+  mealsPerDay: number;
+  accommodationCategory: AccommodationCategory;
+  roomSharing: RoomSharingMode;
+  studentIdDiscount: boolean;
+  overrides: ManualPriceOverrides;
+}
+
+export interface SmartBudgetResult {
+  originLabel: string;
+  originHub: TransitHubInfo;
+  destinationHub: TransitHubInfo;
+  straightLineKm: number | null;
+  routeDistanceKm: number | null;
+  routeDistanceSource: 'google-routes' | 'haversine-corridor' | 'local-only';
+  transportSummary: {
+    mode: PrimaryTransportMode;
+    selectedClassOrCategory: string;
+    available: boolean;
+    availabilityNote: string;
+    roundTripGroupInr: number;
+    roundTripPerPersonInr: number;
+    minRoundTripGroupInr: number;
+    maxRoundTripGroupInr: number;
+    details: Array<{ label: string; value: string }>;
+    fuelInfo?: {
+      roundTripRoadKm: number;
+      mileageKmPerLitre: number;
+      fuelLitres: number;
+      fuelCostInr: number;
+      tollAndDriverInr: number;
+      vehiclesNeeded: number;
+    };
+  };
+  localTransportSummary: {
+    availableOptions: LocalTransportOptionMeta[];
+    selectedOption: LocalTransportOptionMeta;
+    dailyGroupInr: number;
+    totalGroupInr: number;
+    minTotalGroupInr: number;
+    maxTotalGroupInr: number;
+    dailyPerPersonInr: number;
+  };
+  foodSummary: {
+    tier: FoodBudgetTier;
+    cuisineLabel: string;
+    averageMealCostInr: number;
+    mealsPerDay: number;
+    dailyPerStudentInr: number;
+    totalGroupInr: number;
+    minTotalGroupInr: number;
+    maxTotalGroupInr: number;
+    items: FoodMealItemEstimate[];
+    formulaText: string;
+  };
+  accommodationSummary: {
+    category: AccommodationCategory;
+    allOptions: AccommodationOptionEstimate[];
+    sharingMode: RoomSharingMode;
+    unitsNeeded: number;
+    unitLabel: 'bed' | 'room';
+    ratePerUnitNightInr: number;
+    nights: number;
+    totalGroupInr: number;
+    minTotalGroupInr: number;
+    maxTotalGroupInr: number;
+  };
+  sightseeingSummary: {
+    perPersonInr: number;
+    totalGroupInr: number;
+    minTotalGroupInr: number;
+    maxTotalGroupInr: number;
+    note: string;
+    studentDiscountApplied: boolean;
+  };
+  breakdown: {
+    roundTripTransportInr: number;
+    localTransportInr: number;
+    accommodationInr: number;
+    foodAndBeveragesInr: number;
+    sightseeingAndEntryInr: number;
+    emergencyReserveInr: number;
+    groupTotalInr: number;
+    perPersonTotalInr: number;
+    minGroupTotalInr: number;
+    maxGroupTotalInr: number;
+    minPerPersonInr: number;
+    maxPerPersonInr: number;
+  };
+  isManualOverrideActive: boolean;
+  lastUpdatedDate: string;
+  dataSources: string[];
+}
+
 export interface IndiaDestination {
   id: string;
   slug: string;

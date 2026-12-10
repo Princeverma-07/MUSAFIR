@@ -39,13 +39,22 @@ export class ErrorBoundary extends React.Component<
             <p className="text-sm text-[#5a6159]">
               Please reload the page to restore your session.
             </p>
-            <button
-              type="button"
-              onClick={() => window.location.reload()}
-              className="bg-[#1d4738] text-white text-sm font-semibold px-6 py-2.5 rounded-full cursor-pointer"
-            >
-              Reload Page
-            </button>
+            <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
+              <button
+                type="button"
+                onClick={() => this.setState({ hasError: false, message: '' })}
+                className="bg-[#f7f5f0] hover:bg-[#ebe5da] text-[#141714] border border-black/10 text-sm font-semibold px-5 py-2.5 rounded-full cursor-pointer"
+              >
+                Try Again
+              </button>
+              <button
+                type="button"
+                onClick={() => window.location.reload()}
+                className="bg-[#1d4738] hover:bg-[#15362a] text-white text-sm font-semibold px-6 py-2.5 rounded-full cursor-pointer"
+              >
+                Reload Page
+              </button>
+            </div>
           </div>
         </div>
       );

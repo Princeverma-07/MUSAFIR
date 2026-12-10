@@ -425,3 +425,76 @@ export async function submitBookingApi(payload: {
   }
   return data.booking;
 }
+
+const clientRouteDistanceCache = new Map<
+  string,
+  {
+    distanceKm: number;
+    straightLineKm: number;
+    durationText: string;
+    source: 'google-routes' | 'haversine-corridor';
+  }
+>();
+
+export async function fetchRouteDistanceApi(params: {
+  originLat: number;
+  originLon: number;
+  destLat: number;
+  destLon: number;
+  hill: boolean;
+  island: boolean;
+}): Promise<{
+  distanceKm: number;
+  straightLineKm: number;
+  durationText: string;
+  source: 'google-routes' | 'haversine-corridor';
+}> {
+  const key = `${params.originLat.toFixed(2)},${params.originLon.toFixed(2)}->${params.destLat.toFixed(2)},${params.destLon.toFixed(2)}`;
+  const hit = clientRouteDistanceCache.get(key);
+  if (hit) return hit;
+
+  const sp = new URLSearchParams({
+    originLat: String(params.originLat),
+    originLon: String(params.originLon),
+    destLat: String(params.destLat),
+    destLon: String(params.destLon),
+    hill: String(params.hill),
+    island: String(params.island),
+  });
+
+  const apiResult = await tryApiJson<{
+    distanceKm: number;
+    straightLineKm: number;
+    durationText: string;
+    source: 'google-routes' | 'haversine-corridor';
+  }>(`/api/route-distance?${sp.toString()}`);
+
+  if (apiResult && apiResult.distanceKm > 0) {
+    clientRouteDistanceCache.set(key, apiResult);
+    return apiResult;
+  }
+
+  const toRad = (deg: number) => (deg * Math.PI) / 180;
+  const dLatR = toRad(params.destLat - params.originLat);
+  const dLonR = toRad(params.destLon - params.originLon);
+  const a =
+    Math.sin(dLatR / 2) * Math.sin(dLatR / 2) +
+    Math.cos(toRad(params.originLat)) *
+      Math.cos(toRad(params.destLat)) *
+      Math.sin(dLonR / 2) *
+      Math.sin(dLonR / 2);
+  const straightLineKm = Math.round(
+    6371 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a))
+  );
+  const mult = params.island ? 1.0 : params.hill ? 1.42 : 1.24;
+  const distanceKm = straightLineKm <= 5 ? 10 : Math.round(straightLineKm * mult);
+  const hrs = Math.max(0.5, Number((distanceKm / (params.hill ? 38 : 54)).toFixed(1)));
+  const fallback = {
+    distanceKm,
+    straightLineKm,
+    durationText: `${Math.floor(hrs)}h ${Math.round((hrs % 1) * 60)}m (est.)`,
+    source: 'haversine-corridor' as const,
+  };
+  clientRouteDistanceCache.set(key, fallback);
+  return fallback;
+}

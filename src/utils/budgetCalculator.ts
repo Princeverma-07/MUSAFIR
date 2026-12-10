@@ -48,10 +48,12 @@ export function calculateStudentBudgetBreakdown(params: {
     params.distanceKm,
     params.travelMode ?? 'Train'
   );
-  const stayTotalInr = params.budget.stayPerNightInr * nights;
-  const foodTotalInr = params.budget.foodPerDayInr * days;
-  const localTransportTotalInr = params.budget.localTransportPerDayInr * days;
-  const sightseeingEntryInr = params.budget.entryFeeInr * Math.min(days, 3);
+  const stayTotalInr = (Number(params.budget?.stayPerNightInr) || 0) * nights;
+  const foodTotalInr = (Number(params.budget?.foodPerDayInr) || 0) * days;
+  const localTransportTotalInr =
+    (Number(params.budget?.localTransportPerDayInr) || 0) * days;
+  const sightseeingEntryInr =
+    (Number(params.budget?.entryFeeInr) || 0) * Math.min(days, 3);
 
   const subtotal =
     roundTripTransportInr +

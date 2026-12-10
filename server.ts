@@ -362,6 +362,125 @@ async function startServer() {
     });
   });
 
+  const routeDistanceCache = new Map<
+    string,
+    { distanceKm: number; durationText: string; source: 'google-routes' | 'haversine-corridor' }
+  >();
+
+  app.get('/api/route-distance', async (req, res) => {
+    const oLat = Number(req.query.originLat);
+    const oLon = Number(req.query.originLon);
+    const dLat = Number(req.query.destLat);
+    const dLon = Number(req.query.destLon);
+    const isHill = req.query.hill === 'true';
+    const isIsland = req.query.island === 'true';
+
+    if (
+      !Number.isFinite(oLat) ||
+      !Number.isFinite(oLon) ||
+      !Number.isFinite(dLat) ||
+      !Number.isFinite(dLon)
+    ) {
+      res.status(400).json({ error: 'Valid origin and destination coordinates required.' });
+      return;
+    }
+
+    const toRad = (deg: number) => (deg * Math.PI) / 180;
+    const dLatR = toRad(dLat - oLat);
+    const dLonR = toRad(dLon - oLon);
+    const a =
+      Math.sin(dLatR / 2) * Math.sin(dLatR / 2) +
+      Math.cos(toRad(oLat)) *
+        Math.cos(toRad(dLat)) *
+        Math.sin(dLonR / 2) *
+        Math.sin(dLonR / 2);
+    const straightLineKm = Math.round(
+      6371 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a))
+    );
+    const roadMult = isIsland ? 1.0 : isHill ? 1.42 : 1.24;
+    const fallbackKm = straightLineKm <= 5 ? 10 : Math.round(straightLineKm * roadMult);
+    const fallbackHours = Math.max(0.5, Number((fallbackKm / (isHill ? 38 : 54)).toFixed(1)));
+    const fallbackDuration = `${Math.floor(fallbackHours)}h ${Math.round((fallbackHours % 1) * 60)}m (est.)`;
+
+    const cacheKey = `${oLat.toFixed(2)},${oLon.toFixed(2)}->${dLat.toFixed(2)},${dLon.toFixed(2)}:${isHill ? 'H' : 'P'}`;
+    const cached = routeDistanceCache.get(cacheKey);
+    if (cached) {
+      res.json({
+        ...cached,
+        straightLineKm,
+        updatedAt: new Date().toISOString().slice(0, 10),
+      });
+      return;
+    }
+
+    const apiKey =
+      process.env.GOOGLE_MAPS_API_KEY || process.env.VITE_GOOGLE_MAPS_API_KEY || '';
+    if (apiKey && !isIsland && straightLineKm > 5) {
+      try {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 2500);
+        const gRes = await fetch(
+          'https://routes.googleapis.com/directions/v2:computeRoutes',
+          {
+            method: 'POST',
+            signal: controller.signal,
+            headers: {
+              'Content-Type': 'application/json',
+              'X-Goog-Api-Key': apiKey,
+              'X-Goog-FieldMask': 'routes.distanceMeters,routes.duration',
+            },
+            body: JSON.stringify({
+              origin: { location: { latLng: { latitude: oLat, longitude: oLon } } },
+              destination: { location: { latLng: { latitude: dLat, longitude: dLon } } },
+              travelMode: 'DRIVE',
+              routingPreference: 'TRAFFIC_UNAWARE',
+            }),
+          }
+        );
+        clearTimeout(timer);
+        if (gRes.ok) {
+          const gData = (await gRes.json()) as {
+            routes?: Array<{ distanceMeters?: number; duration?: string }>;
+          };
+          const route = gData.routes?.[0];
+          if (route?.distanceMeters && route.distanceMeters > 0) {
+            const km = Math.round(route.distanceMeters / 1000);
+            const sec = Number(String(route.duration || '0s').replace('s', '')) || 0;
+            const hrs = Math.floor(sec / 3600);
+            const mins = Math.round((sec % 3600) / 60);
+            const durationText = sec > 0 ? `${hrs}h ${mins}m` : fallbackDuration;
+            const entry = {
+              distanceKm: km,
+              durationText,
+              source: 'google-routes' as const,
+            };
+            routeDistanceCache.set(cacheKey, entry);
+            res.json({
+              ...entry,
+              straightLineKm,
+              updatedAt: new Date().toISOString().slice(0, 10),
+            });
+            return;
+          }
+        }
+      } catch {
+        // Fall through to corridor estimate cleanly
+      }
+    }
+
+    const fallbackEntry = {
+      distanceKm: fallbackKm,
+      durationText: fallbackDuration,
+      source: 'haversine-corridor' as const,
+    };
+    routeDistanceCache.set(cacheKey, fallbackEntry);
+    res.json({
+      ...fallbackEntry,
+      straightLineKm,
+      updatedAt: new Date().toISOString().slice(0, 10),
+    });
+  });
+
   app.get('/api/destinations/stats', (_req, res) => {
     const db = readDestinationsDb();
     res.json(buildFullStatsPayload(db.destinations, db.generatedAt));

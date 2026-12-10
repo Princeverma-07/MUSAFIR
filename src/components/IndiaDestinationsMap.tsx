@@ -249,66 +249,117 @@ const OriginStartMarker: React.FC<OriginStartMarkerProps> = ({
   );
 };
 
+interface MapErrorBoundaryProps {
+  onError: () => void;
+  fallback: React.ReactNode;
+  children: React.ReactNode;
+}
+
+class MapErrorBoundary extends React.Component<
+  MapErrorBoundaryProps,
+  { hasError: boolean }
+> {
+  constructor(props: MapErrorBoundaryProps) {
+    super(props);
+    this.state = { hasError: false };
+  }
+
+  static getDerivedStateFromError(): { hasError: boolean } {
+    return { hasError: true };
+  }
+
+  override componentDidCatch(error: Error): void {
+    console.warn('Google Map fallback triggered:', error?.message || error);
+    try {
+      this.props.onError();
+    } catch {
+      // ignore
+    }
+  }
+
+  override render() {
+    if (this.state.hasError) {
+      return this.props.fallback;
+    }
+    return this.props.children;
+  }
+}
+
 interface IndiaStatesOverlayLayerProps {
   pickingStartOnMap?: boolean;
   onHoverStateChange: (stateName: string | null) => void;
+  onRuntimeError?: () => void;
 }
 
 const IndiaStatesOverlayLayer: React.FC<IndiaStatesOverlayLayerProps> = ({
   pickingStartOnMap,
   onHoverStateChange,
+  onRuntimeError,
 }) => {
   const map = useMap();
   const loadedRef = useRef(false);
   const hoveredStateRef = useRef<string | null>(null);
 
   useEffect(() => {
-    if (!map) return;
+    if (!map || !map.data) return;
 
-    if (!loadedRef.current) {
-      map.data.addGeoJson(INDIA_STATES_GEOJSON);
-      loadedRef.current = true;
-    }
-
-    const applyStyles = () => {
-      map.data.setStyle((feature) => {
-        const stName = String(feature.getProperty('st_nm') || '');
-        const isHovered = stName === hoveredStateRef.current;
-        return {
-          fillColor: '#1d4738',
-          fillOpacity: isHovered ? 0.1 : 0.015,
-          strokeColor: isHovered ? '#141714' : '#1d4738',
-          strokeOpacity: isHovered ? 0.9 : 0.65,
-          strokeWeight: isHovered ? 2.2 : 1.3,
-          clickable: !pickingStartOnMap,
-          zIndex: isHovered ? 2 : 1,
-        };
-      });
-    };
-
-    applyStyles();
-
-    const overListener = map.data.addListener(
-      'mouseover',
-      (event: google.maps.Data.MouseEvent) => {
-        const name = String(event.feature.getProperty('st_nm') || '');
-        hoveredStateRef.current = name || null;
-        onHoverStateChange(name || null);
-        applyStyles();
+    try {
+      if (!loadedRef.current) {
+        map.data.addGeoJson(INDIA_STATES_GEOJSON);
+        loadedRef.current = true;
       }
-    );
 
-    const outListener = map.data.addListener('mouseout', () => {
-      hoveredStateRef.current = null;
-      onHoverStateChange(null);
+      const applyStyles = () => {
+        if (!map?.data) return;
+        map.data.setStyle((feature) => {
+          const stName = String(feature.getProperty('st_nm') || '');
+          const isHovered = stName === hoveredStateRef.current;
+          return {
+            fillColor: '#1d4738',
+            fillOpacity: isHovered ? 0.1 : 0.015,
+            strokeColor: isHovered ? '#141714' : '#1d4738',
+            strokeOpacity: isHovered ? 0.9 : 0.65,
+            strokeWeight: isHovered ? 2.2 : 1.3,
+            clickable: !pickingStartOnMap,
+            zIndex: isHovered ? 2 : 1,
+          };
+        });
+      };
+
       applyStyles();
-    });
 
-    return () => {
-      google.maps.event.removeListener(overListener);
-      google.maps.event.removeListener(outListener);
-    };
-  }, [map, pickingStartOnMap, onHoverStateChange]);
+      const overListener = map.data.addListener(
+        'mouseover',
+        (event: google.maps.Data.MouseEvent) => {
+          const name = String(event?.feature?.getProperty?.('st_nm') || '');
+          hoveredStateRef.current = name || null;
+          onHoverStateChange(name || null);
+          applyStyles();
+        }
+      );
+
+      const outListener = map.data.addListener('mouseout', () => {
+        hoveredStateRef.current = null;
+        onHoverStateChange(null);
+        applyStyles();
+      });
+
+      return () => {
+        try {
+          overListener?.remove?.();
+          outListener?.remove?.();
+        } catch {
+          if (typeof google !== 'undefined' && google.maps?.event) {
+            google.maps.event.removeListener(overListener);
+            google.maps.event.removeListener(outListener);
+          }
+        }
+      };
+    } catch {
+      onRuntimeError?.();
+      return undefined;
+    }
+  }, [map, pickingStartOnMap, onHoverStateChange, onRuntimeError]);
 
   return null;
 };
@@ -336,23 +387,48 @@ const MapCameraControls: React.FC<MapCameraControlsProps> = ({
     if (sig === prevPointsSigRef.current) return;
     prevPointsSigRef.current = sig;
 
-    if (points.length === 1) {
-      map.panTo({ lat: points[0].lat, lng: points[0].lon });
-      map.setZoom(10);
-    } else if (points.length > 1 && points.length <= 45) {
-      const bounds = new google.maps.LatLngBounds();
-      for (const pt of points) {
-        bounds.extend({ lat: pt.lat, lng: pt.lon });
+    try {
+      if (
+        points.length === 1 &&
+        Number.isFinite(points[0].lat) &&
+        Number.isFinite(points[0].lon)
+      ) {
+        map.panTo({ lat: points[0].lat, lng: points[0].lon });
+        map.setZoom(10);
+      } else if (
+        points.length > 1 &&
+        points.length <= 45 &&
+        typeof google !== 'undefined' &&
+        google.maps?.LatLngBounds
+      ) {
+        const bounds = new google.maps.LatLngBounds();
+        let extended = 0;
+        for (const pt of points) {
+          if (Number.isFinite(pt.lat) && Number.isFinite(pt.lon)) {
+            bounds.extend({ lat: pt.lat, lng: pt.lon });
+            extended++;
+          }
+        }
+        if (extended > 0) {
+          map.fitBounds(bounds, { top: 48, right: 48, bottom: 48, left: 48 });
+        }
+      } else if (points.length > 200) {
+        map.panTo(INDIA_CENTER);
+        map.setZoom(DEFAULT_INDIA_ZOOM);
       }
-      map.fitBounds(bounds, { top: 48, right: 48, bottom: 48, left: 48 });
-    } else if (points.length > 200) {
-      map.panTo(INDIA_CENTER);
-      map.setZoom(DEFAULT_INDIA_ZOOM);
+    } catch {
+      // Ignore map camera race conditions
     }
   }, [map, points]);
 
   useEffect(() => {
     if (!map) return;
+    if (
+      !Number.isFinite(originCoords.lat) ||
+      !Number.isFinite(originCoords.lon)
+    ) {
+      return;
+    }
     const key = `${originCoords.lat}:${originCoords.lon}:${originCoords.label}`;
     if (!prevOriginKeyRef.current) {
       prevOriginKeyRef.current = key;
@@ -360,7 +436,11 @@ const MapCameraControls: React.FC<MapCameraControlsProps> = ({
     }
     if (key === prevOriginKeyRef.current) return;
     prevOriginKeyRef.current = key;
-    map.panTo({ lat: originCoords.lat, lng: originCoords.lon });
+    try {
+      map.panTo({ lat: originCoords.lat, lng: originCoords.lon });
+    } catch {
+      // Ignore map pan race
+    }
   }, [map, originCoords]);
 
   const handleResetIndia = () => {
@@ -475,7 +555,9 @@ const IndiaStateVectorMap: React.FC<IndiaStateVectorMapProps> = ({
   }, [points]);
 
   const sortedPoints = useMemo(() => {
-    return [...points].sort((a, b) => b.lat - a.lat);
+    return points
+      .filter((pt) => Number.isFinite(pt.lat) && Number.isFinite(pt.lon))
+      .sort((a, b) => b.lat - a.lat);
   }, [points]);
 
   useEffect(() => {
@@ -981,7 +1063,9 @@ const IndiaDestinationsMapInner: React.FC<IndiaDestinationsMapInnerProps> = ({
   }, [onRuntimeError]);
 
   const sortedPoints = useMemo(() => {
-    return [...points].sort((a, b) => b.lat - a.lat);
+    return points
+      .filter((pt) => Number.isFinite(pt.lat) && Number.isFinite(pt.lon))
+      .sort((a, b) => b.lat - a.lat);
   }, [points]);
 
   useEffect(() => {
@@ -1099,7 +1183,7 @@ const IndiaDestinationsMapInner: React.FC<IndiaDestinationsMapInnerProps> = ({
         streetViewControl={false}
         style={{ width: '100%', height: '100%' }}
         onClick={(ev) => {
-          if (pickingStartOnMap && ev.detail.latLng && onPickOriginCoords) {
+          if (pickingStartOnMap && ev?.detail?.latLng && onPickOriginCoords) {
             onPickOriginCoords(
               Number(ev.detail.latLng.lat.toFixed(4)),
               Number(ev.detail.latLng.lng.toFixed(4))
@@ -1114,6 +1198,7 @@ const IndiaDestinationsMapInner: React.FC<IndiaDestinationsMapInnerProps> = ({
         <IndiaStatesOverlayLayer
           pickingStartOnMap={pickingStartOnMap}
           onHoverStateChange={setHoveredState}
+          onRuntimeError={onRuntimeError}
         />
 
         <MapCameraControls
@@ -1306,19 +1391,31 @@ export const IndiaDestinationsMap: React.FC<IndiaDestinationsMapProps> = (
     );
   }
 
+  const fallbackVectorMap = (
+    <IndiaStateVectorMap
+      {...props}
+      showGoogleSwitch={false}
+    />
+  );
+
   return (
-    <APIProvider
-      apiKey={resolvedKey}
-      libraries={['marker']}
-      language="en"
-      region="IN"
+    <MapErrorBoundary
       onError={() => setGoogleMapFailed(true)}
+      fallback={fallbackVectorMap}
     >
-      <IndiaDestinationsMapInner
-        {...props}
-        onRuntimeError={() => setGoogleMapFailed(true)}
-        onSwitchToStateBorders={() => setViewMode('borders')}
-      />
-    </APIProvider>
+      <APIProvider
+        apiKey={resolvedKey}
+        libraries={['marker']}
+        language="en"
+        region="IN"
+        onError={() => setGoogleMapFailed(true)}
+      >
+        <IndiaDestinationsMapInner
+          {...props}
+          onRuntimeError={() => setGoogleMapFailed(true)}
+          onSwitchToStateBorders={() => setViewMode('borders')}
+        />
+      </APIProvider>
+    </MapErrorBoundary>
   );
 };

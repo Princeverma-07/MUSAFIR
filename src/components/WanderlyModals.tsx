@@ -45,8 +45,10 @@ export const DestinationModal: React.FC<DestinationModalProps> = ({
 
   if (!destination) return null;
 
-  const currentPhoto = destination.gallery[photoIdx] ?? destination.gallery[0];
-  const totalPhotos = destination.gallery.length;
+  const gallery = Array.isArray(destination.gallery) ? destination.gallery : [];
+  const totalPhotos = gallery.length;
+  const safeIdx = totalPhotos > 0 ? Math.min(photoIdx, totalPhotos - 1) : 0;
+  const currentPhoto = gallery[safeIdx] ?? gallery[0] ?? null;
 
   return (
     <div
@@ -79,75 +81,85 @@ export const DestinationModal: React.FC<DestinationModalProps> = ({
           </button>
 
           {/* Prev / Next Gallery Arrows */}
-          <button
-            type="button"
-            aria-label="Previous photo"
-            onClick={() =>
-              setPhotoIdx((prev) => (prev - 1 + totalPhotos) % totalPhotos)
-            }
-            className="absolute left-4 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-white/85 text-[#141714] grid place-items-center cursor-pointer hover:bg-white shadow"
-          >
-            <ChevronLeft className="w-4 h-4" />
-          </button>
-          <button
-            type="button"
-            aria-label="Next photo"
-            onClick={() => setPhotoIdx((prev) => (prev + 1) % totalPhotos)}
-            className="absolute right-4 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-white/85 text-[#141714] grid place-items-center cursor-pointer hover:bg-white shadow"
-          >
-            <ChevronRight className="w-4 h-4" />
-          </button>
+          {totalPhotos > 1 && (
+            <>
+              <button
+                type="button"
+                aria-label="Previous photo"
+                onClick={() =>
+                  setPhotoIdx((prev) => (prev - 1 + totalPhotos) % totalPhotos)
+                }
+                className="absolute left-4 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-white/85 text-[#141714] grid place-items-center cursor-pointer hover:bg-white shadow"
+              >
+                <ChevronLeft className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                aria-label="Next photo"
+                onClick={() => setPhotoIdx((prev) => (prev + 1) % totalPhotos)}
+                className="absolute right-4 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-white/85 text-[#141714] grid place-items-center cursor-pointer hover:bg-white shadow"
+              >
+                <ChevronRight className="w-4 h-4" />
+              </button>
+            </>
+          )}
 
           <div className="absolute bottom-5 left-6 right-6 text-white">
             <p className="text-xs font-medium text-white/85 mb-1">
-              {destination.country} · Photo {photoIdx + 1} of {totalPhotos} · Best in{' '}
-              {destination.bestSeason}
+              {destination.country} ·{' '}
+              {totalPhotos > 0 ? `Photo ${safeIdx + 1} of ${totalPhotos}` : 'Overview'} ·
+              Best in {destination.bestSeason}
             </p>
             <h3
               id="dest-modal-title"
               className="font-editorial text-2xl sm:text-3xl font-semibold"
             >
-              {destination.name} — {currentPhoto?.title}
+              {destination.name}
+              {currentPhoto?.title ? ` — ${currentPhoto.title}` : ''}
             </h3>
           </div>
         </div>
 
         <div className="p-6 sm:p-8 space-y-6 bg-white">
           {/* Thumbnail Strip */}
-          <div className="grid grid-cols-4 sm:grid-cols-5 gap-2.5">
-            {destination.gallery.map((item, idx) => {
-              const active = idx === photoIdx;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => setPhotoIdx(idx)}
-                  className={`relative aspect-[4/3] rounded-xl overflow-hidden cursor-pointer transition-all ${
-                    active
-                      ? 'ring-2 ring-[#1d4738] ring-offset-2 opacity-100'
-                      : 'opacity-65 hover:opacity-100'
-                  }`}
-                >
-                  <img
-                    src={item.imageUrl}
-                    alt={item.title}
-                    referrerPolicy="no-referrer"
-                    className="w-full h-full object-cover"
-                  />
-                </button>
-              );
-            })}
-          </div>
+          {totalPhotos > 0 && (
+            <div className="grid grid-cols-4 sm:grid-cols-5 gap-2.5">
+              {gallery.map((item, idx) => {
+                const active = idx === safeIdx;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => setPhotoIdx(idx)}
+                    className={`relative aspect-[4/3] rounded-xl overflow-hidden cursor-pointer transition-all ${
+                      active
+                        ? 'ring-2 ring-[#1d4738] ring-offset-2 opacity-100'
+                        : 'opacity-65 hover:opacity-100'
+                    }`}
+                  >
+                    <img
+                      src={item.imageUrl}
+                      alt={item.title}
+                      referrerPolicy="no-referrer"
+                      className="w-full h-full object-cover"
+                    />
+                  </button>
+                );
+              })}
+            </div>
+          )}
 
           {/* Easy Description for Selected Spot + Overall Guide */}
-          <div className="bg-[#f7f5f0] rounded-2xl p-4 sm:p-5 space-y-2">
-            <p className="text-xs font-semibold uppercase tracking-wider text-[#1d4738]">
-              About This Spot ({currentPhoto?.title})
-            </p>
-            <p className="text-sm sm:text-base text-[#141714] leading-relaxed">
-              {currentPhoto?.description}
-            </p>
-          </div>
+          {currentPhoto && (
+            <div className="bg-[#f7f5f0] rounded-2xl p-4 sm:p-5 space-y-2">
+              <p className="text-xs font-semibold uppercase tracking-wider text-[#1d4738]">
+                About This Spot ({currentPhoto.title})
+              </p>
+              <p className="text-sm sm:text-base text-[#141714] leading-relaxed">
+                {currentPhoto.description}
+              </p>
+            </div>
+          )}
 
           <div className="space-y-2">
             <p className="text-xs font-semibold uppercase tracking-wider text-[#5a6159]">
@@ -163,7 +175,7 @@ export const DestinationModal: React.FC<DestinationModalProps> = ({
               What You’ll Experience
             </p>
             <ul className="space-y-2 text-sm text-[#141714]">
-              {destination.highlights.map((item) => (
+              {(destination.highlights || []).map((item) => (
                 <li key={item} className="flex items-start gap-2.5">
                   <CheckCircle2 className="w-4 h-4 text-[#1d4738] shrink-0 mt-0.5" />
                   <span>{item}</span>
@@ -244,10 +256,11 @@ export const BookingModal: React.FC<BookingModalProps> = ({
 
   if (!open) return null;
 
+  const safeTravelers = Math.max(1, Number(travelers) || 1);
   const activePkg = packages.find((p) => p.id === selectedPkgId) ?? packages[0];
   const activeDest =
     destinations.find((d) => d.id === activePkg?.destinationId) ?? destinations[0];
-  const totalEstimateInr = (activePkg?.pricePerGuestInr ?? 6999) * travelers;
+  const totalEstimateInr = (activePkg?.pricePerGuestInr ?? 6999) * safeTravelers;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();

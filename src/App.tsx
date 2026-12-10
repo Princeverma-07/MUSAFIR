@@ -567,7 +567,10 @@ export default function App() {
     setBookingOpen(true);
   };
 
-  const handleBookIndiaDestination = (dest: IndiaDestination) => {
+  const handleBookIndiaDestination = (
+    dest: IndiaDestination,
+    customPerPersonInr?: number
+  ) => {
     setSelectedDestinationId(null);
     const matchedPkg = FEATURED_PACKAGES.find(
       (p) =>
@@ -575,12 +578,20 @@ export default function App() {
         p.locationLabel.toLowerCase().includes(dest.name.toLowerCase())
     );
 
-    if (matchedPkg) {
+    if (matchedPkg && !customPerPersonInr) {
       setCustomBookingDest(null);
       setBookingPackage(matchedPkg);
       setBookingDestId(matchedPkg.destinationId);
+    } else if (matchedPkg && customPerPersonInr) {
+      setCustomBookingDest(null);
+      setBookingPackage({
+        ...matchedPkg,
+        pricePerGuestInr: customPerPersonInr,
+      });
+      setBookingDestId(matchedPkg.destinationId);
     } else {
       const perPersonEstimate =
+        customPerPersonInr ??
         dest.estimatedBreakdown?.perPersonTotalInr ??
         dest.budget.estimatedDailyStudentCostInr * dest.recommendedDays;
       const pkgId = `india-${dest.id}`;
@@ -601,7 +612,7 @@ export default function App() {
       const dynamicPkg: TravelPackage = {
         id: pkgId,
         destinationId: dest.id,
-        title: `${dest.name} Student Budget Escape`,
+        title: `${dest.name} Smart Budget Plan`,
         locationLabel: `${dest.district}, ${dest.state}`,
         duration: dest.idealDuration,
         days: dest.recommendedDays,
@@ -611,8 +622,8 @@ export default function App() {
         description: dest.description,
         imageUrl: dest.coverPhoto?.imageUrl || '',
         inclusions: [
-          'Student Hostel / Dorm Estimate',
-          'Sleeper Rail / Bus Guide',
+          'Smart Transport & Local Transit Estimate',
+          'Destination Food & Stay Breakdown',
           'Official Tourism Checklist',
         ],
       };
@@ -737,6 +748,7 @@ export default function App() {
           pickingStartOnMap={pickingStartOnMap}
           mapPoints={mapPoints}
           loadingMap={loadingMap}
+          initialTravelDate={checkIn}
           onStartCityChange={handleStartCityChange}
           onDetectLocation={handleDetectLocation}
           onClearGps={handleClearGps}
@@ -771,6 +783,7 @@ export default function App() {
           }}
           onResetAll={resetAllFilters}
           onExploreDestination={(id) => setSelectedDestinationId(id)}
+          onBookWithBudget={handleBookIndiaDestination}
         />
 
         <PackagesSection
@@ -806,6 +819,7 @@ export default function App() {
         initialDays={finder.days}
         initialTravelers={finder.travelers}
         initialTravelMode={finder.travelMode}
+        initialTravelDate={checkIn}
         onClose={() => setSelectedDestinationId(null)}
         onSelectDestination={(id) => setSelectedDestinationId(id)}
         onDestinationUpdated={(updated) => {
