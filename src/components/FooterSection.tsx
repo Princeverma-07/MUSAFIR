@@ -21,23 +21,38 @@ export const FooterSection: React.FC<FooterSectionProps> = ({
   const handleSubscribe = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
-    if (!email.trim()) {
-      setErrorMsg('Please enter your email address.');
+    const cleanEmail = email.trim().toLowerCase();
+    if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      setErrorMsg('Please enter a valid email address.');
       return;
     }
 
     setSubmitting(true);
     try {
+      const { auth, saveSubscriberToFirestore } = await import('../firebase.ts');
+      if (auth.currentUser && auth.currentUser.emailVerified) {
+        void saveSubscriberToFirestore(cleanEmail).catch(() => {});
+      }
+
       const res = await fetch('/api/newsletter', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email }),
+        body: JSON.stringify({ email: cleanEmail }),
       });
-      const data = (await res.json()) as { subscribed?: boolean; email?: string; error?: string };
+      const ct = res.headers.get('content-type') || '';
+      if (!ct.includes('application/json')) {
+        setErrorMsg('Newsletter service unavailable right now.');
+        return;
+      }
+      const data = (await res.json()) as {
+        subscribed?: boolean;
+        email?: string;
+        error?: string;
+      };
       if (!res.ok) {
         setErrorMsg(data.error ?? 'Subscription failed.');
       } else {
-        setSubscribedEmail(data.email ?? email);
+        setSubscribedEmail(data.email ?? cleanEmail);
         setEmail('');
       }
     } catch {
@@ -124,7 +139,7 @@ export const FooterSection: React.FC<FooterSectionProps> = ({
               </div>
               <p className="text-sm text-white/70 leading-relaxed max-w-xs">
                 Thoughtful, easy-to-plan journeys across India’s sacred temples,
-                world wonders, and peaceful international landscapes.
+                heritage wonders, Himalayan peaks, and tropical islands.
               </p>
               <div className="flex items-center gap-3 pt-2">
                 <a
@@ -150,7 +165,7 @@ export const FooterSection: React.FC<FooterSectionProps> = ({
                   <Globe className="w-4 h-4" />
                 </a>
                 <a
-                  href="mailto:namaste@musafir.travel"
+                  href="mailto:rajkushwaha3496@gmail.com"
                   aria-label="Email MUSAFIR"
                   className="w-9 h-9 rounded-full border border-white/20 grid place-items-center text-white/80 hover:text-white hover:border-white/50 transition-colors"
                 >
@@ -193,7 +208,7 @@ export const FooterSection: React.FC<FooterSectionProps> = ({
                 Popular Destinations
               </p>
               <ul className="grid grid-cols-2 gap-y-2.5 gap-x-4 text-sm text-white/80">
-                {destinations.slice(0, 8).map((dest) => (
+                {destinations.slice(0, 10).map((dest) => (
                   <li key={dest.id}>
                     <button
                       type="button"
@@ -215,15 +230,25 @@ export const FooterSection: React.FC<FooterSectionProps> = ({
               <ul className="space-y-2.5 text-sm text-white/80">
                 <li className="flex items-center gap-2.5">
                   <Mail className="w-4 h-4 text-[#7fb39c] shrink-0" />
-                  <span>namaste@musafir.travel</span>
+                  <a
+                    href="mailto:rajkushwaha3496@gmail.com"
+                    className="hover:text-white transition-colors break-all"
+                  >
+                    rajkushwaha3496@gmail.com
+                  </a>
                 </li>
                 <li className="flex items-center gap-2.5">
                   <Phone className="w-4 h-4 text-[#7fb39c] shrink-0" />
-                  <span className="font-mono tabular-nums">+91 98110 44290</span>
+                  <a
+                    href="tel:+919277193265"
+                    className="font-mono tabular-nums hover:text-white transition-colors"
+                  >
+                    +91 92771 93265
+                  </a>
                 </li>
                 <li className="flex items-start gap-2.5">
                   <MapPin className="w-4 h-4 text-[#7fb39c] shrink-0 mt-0.5" />
-                  <span>Connaught Place, New Delhi &amp; Bengaluru</span>
+                  <span>Lucknow, Uttar Pradesh</span>
                 </li>
               </ul>
             </div>

@@ -2,10 +2,21 @@ import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import fs from 'fs';
 import path from 'path';
-import {defineConfig} from 'vite';
+import {defineConfig, loadEnv} from 'vite';
 
-export default defineConfig(() => {
+export default defineConfig(({mode}) => {
+  const env = loadEnv(mode, process.cwd(), '');
+  const mapsDefine =
+    !env.VITE_GOOGLE_MAPS_API_KEY && env.GOOGLE_MAPS_API_KEY
+      ? {
+          'import.meta.env.VITE_GOOGLE_MAPS_API_KEY': JSON.stringify(
+            env.GOOGLE_MAPS_API_KEY
+          ),
+        }
+      : undefined;
+
   return {
+    ...(mapsDefine ? {define: mapsDefine} : {}),
     plugins: [
       react(),
       tailwindcss(),
@@ -24,6 +35,12 @@ export default defineConfig(() => {
           const distAssets = path.resolve(distDir, 'src/assets');
           if (fs.existsSync(distDir) && fs.existsSync(srcAssets)) {
             fs.cpSync(srcAssets, distAssets, {recursive: true, force: true});
+          }
+          const srcDb = path.resolve(__dirname, 'data/destinations-db.json');
+          const distDataDir = path.resolve(distDir, 'data');
+          if (fs.existsSync(distDir) && fs.existsSync(srcDb)) {
+            fs.mkdirSync(distDataDir, {recursive: true});
+            fs.copyFileSync(srcDb, path.resolve(distDataDir, 'destinations-db.json'));
           }
         },
       },
